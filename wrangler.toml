@@ -5,4 +5,4 @@ compatibility_date = "2026-12-25"
 [[d1_databases]]
 binding = "DB"
 database_name = "pesthunter-db"
-database_id = "YOUR_DATABASE_ID"
+database_id = "416e1417-23a0-468a-a68b-50ccffa8e2bf"
