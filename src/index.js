@@ -119,6 +119,162 @@ loadServices();
 </body>
 </html>`;
 
+const adminPage = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pest Hunter Admin</title>
+<style>
+body{font-family:Arial;background:#f1f5f2;margin:0;padding:20px;color:#173b2b}
+main{max-width:850px;margin:30px auto}
+.box{background:white;padding:25px;border-radius:12px;margin-bottom:20px}
+input,textarea{width:100%;padding:12px;margin:8px 0;box-sizing:border-box;border:1px solid #ccc;border-radius:6px}
+button{padding:12px 18px;background:#176b46;color:white;border:0;border-radius:6px;margin:5px;cursor:pointer}
+.item{border:1px solid #ddd;padding:15px;margin:12px 0;border-radius:8px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<div class="box" id="login">
+<h2>PEST HUNTER ADMIN LOGIN</h2>
+<input id="password" type="password" placeholder="Admin Password">
+<button onclick="login()">Login</button>
+<p id="message"></p>
+</div>
+<div class="hidden" id="dashboard">
+<div class="box">
+<h2>Admin Dashboard</h2>
+<button onclick="logout()">Logout</button>
+<h3>Add New Service</h3>
+<input id="name" placeholder="Service Name">
+<textarea id="description" placeholder="Description"></textarea>
+<input id="price" placeholder="Price">
+<button onclick="addService()">Add Service</button>
+<p id="status"></p>
+</div>
+<div class="box">
+<h3>Manage Services</h3>
+<div id="services">Loading...</div>
+</div>
+</div>
+</main>
+<script>
+async function login(){
+const password=document.getElementById("password").value;
+const r=await fetch("/api/admin/login",{
+method:"POST",headers:{"Content-Type":"application/json"},
+body:JSON.stringify({password})
+});
+const d=await r.json();
+if(d.success){
+document.getElementById("login").classList.add("hidden");
+document.getElementById("dashboard").classList.remove("hidden");
+loadServices();
+}else{
+document.getElementById("message").textContent="Invalid password";
+}
+}
+async function loadServices(){
+const r=await fetch("/api/admin/services");
+if(r.status===401){logout();return;}
+const data=await r.json();
+const box=document.getElementById("services");
+box.innerHTML="";
+data.forEach(s=>{
+const div=document.createElement("div");
+div.className="item";
+div.innerHTML=
+'<input id="n'+s.id+'" value="'+esc(s.name)+'">'+
+'<textarea id="d'+s.id+'">'+esc(s.description)+'</textarea>'+
+'<input id="p'+s.id+'" value="'+esc(s.price)+'">'+
+'<button onclick="updateService('+s.id+')">Save Changes</button>'+
+'<button onclick="deleteService('+s.id+')">Delete</button>';
+box.appendChild(div);
+});
+}
+function esc(v){
+return String(v??"").replace(/[&<>"']/g,c=>({
+"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+}
+async function addService(){
+const body={
+name:document.getElementById("name").value,
+description:document.getElementById("description").value,
+price:document.getElementById("price").value
+};
+const r=await fetch("/api/admin/services",{
+method:"POST",headers:{"Content-Type":"application/json"},
+body:JSON.stringify(body)
+});
+const d=await r.json();
+document.getElementById("status").textContent=d.success?"Service added":"Error adding service";
+if(d.success){
+document.getElementById("name").value="";
+document.getElementById("description").value="";
+document.getElementById("price").value="";
+loadServices();
+}
+}
+async function updateService(id){
+const body={
+name:document.getElementById("n"+id).value,
+description:document.getElementById("d"+id).value,
+price:document.getElementById("p"+id).value
+};
+const r=await fetch("/api/admin/services?id="+id,{
+method:"PUT",headers:{"Content-Type":"application/json"},
+body:JSON.stringify(body)
+});
+alert(r.ok?"Updated successfully":"Update failed");
+loadServices();
+}
+async function deleteService(id){
+if(!confirm("Delete this service?"))return;
+const r=await fetch("/api/admin/services?id="+id,{method:"DELETE"});
+alert(r.ok?"Deleted successfully":"Delete failed");
+loadServices();
+}
+async function logout(){
+await fetch("/api/admin/logout",{method:"POST"});
+location.reload();
+}
+</script>
+</body>
+</html>`;
+
+async function makeSignature(value, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    {name:"HMAC",hash:"SHA-256"},
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",key,new TextEncoder().encode(value)
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(signature)))
+    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+
+async function authorized(request, env) {
+  const secret = env.ADMIN_PASSWORD;
+  if (!secret) return false;
+  const cookie = request.headers.get("Cookie") || "";
+  const match = cookie.match(/ph_admin=([^;]+)/);
+  if (!match) return false;
+  const parts = match[1].split(".");
+  if (parts.length !== 2) return false;
+  const [time, signature] = parts;
+  if (!/^\d+$/.test(time)) return false;
+  if (Date.now() - Number(time) > 8 * 60 * 60 * 1000) return false;
+  const expected = await makeSignature(time,secret);
+  return signature === expected;
+}
+
 export default {
 async fetch(request, env) {
 const url = new URL(request.url);
